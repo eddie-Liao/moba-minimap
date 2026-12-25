@@ -1,0 +1,1466 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>小地圖血量控制台</title>
+  <style>
+    :root {
+      --bg: #0d1117;
+      --panel: #161c26;
+      --card: #10151e;
+      --border: #2a3446;
+      --text: #e6edf7;
+      --muted: #93a2b8;
+      --blue: #38bdf8;
+      --red: #ef4444;
+      --red-soft: #f87171;
+      --gold: #fbbf24;
+      --purple: #c084fc;
+      --ok: #22c55e;
+    }
+
+    * {
+      box-sizing: border-box;
+      -webkit-tap-highlight-color: transparent;
+    }
+
+    html, body {
+      margin: 0;
+      padding: 0;
+      background: var(--bg);
+      color: var(--text);
+      font-family: "Inter", system-ui, -apple-system, "Segoe UI", Roboto, "Noto Sans TC", sans-serif;
+      overflow-x: hidden;
+    }
+
+    body {
+      padding: 12px;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 12px;
+      min-height: 100dvh;
+    }
+
+    .app {
+      width: 100%;
+      max-width: 1080px;
+      display: grid;
+      grid-template-columns: 1fr;
+      gap: 12px;
+    }
+
+    @media (min-width: 880px) {
+      .app {
+        grid-template-columns: minmax(0, 1.25fr) 380px;
+        align-items: start;
+      }
+    }
+
+    .panel {
+      background: var(--panel);
+      border: 1px solid var(--border);
+      border-radius: 14px;
+      padding: 12px;
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+      min-width: 0;
+    }
+
+    .toolbar {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px;
+      align-items: center;
+    }
+
+    button,
+    input[type="text"],
+    input[type="password"],
+    input[type="number"] {
+      background: #1d2636;
+      color: #f1f5f9;
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 8px 11px;
+      font-size: 13px;
+      caret-color: #38bdf8;
+      min-width: 0;
+    }
+
+    input::placeholder {
+      color: #7c8ca5;
+      opacity: 1;
+    }
+
+    input:-webkit-autofill,
+    input:-webkit-autofill:focus {
+      -webkit-text-fill-color: #f1f5f9;
+      -webkit-box-shadow: 0 0 0 1000px #1d2636 inset;
+      transition: background-color 9999s ease-out 0s;
+    }
+
+    button {
+      cursor: pointer;
+      font-weight: 600;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 6px;
+      user-select: none;
+    }
+
+    button:hover:not(:disabled) {
+      border-color: #475569;
+    }
+
+    button:disabled {
+      opacity: 0.42;
+      cursor: not-allowed;
+    }
+
+    .pill {
+      font-size: 12px;
+      padding: 5px 10px;
+      border-radius: 999px;
+      background: #101620;
+      border: 1px solid var(--border);
+      color: var(--muted);
+      white-space: nowrap;
+    }
+
+    .pill.sync-on {
+      color: #86efac;
+      border-color: rgba(34, 197, 94, 0.45);
+    }
+
+    .pill.role-edit {
+      color: #7dd3fc;
+      border-color: rgba(56, 189, 248, 0.55);
+    }
+
+    .pill.role-view {
+      color: #fde68a;
+      border-color: rgba(251, 191, 36, 0.55);
+    }
+
+    /* 嚴格唯讀鎖定：停用所有編輯按鈕、氣泡加減與雲端寫入 */
+    body.viewer-locked .edit-only,
+    body.viewer-locked .quick-popover button {
+      opacity: 0.38;
+      pointer-events: none;
+      cursor: not-allowed;
+    }
+
+    /* Google Docs 式共編在線徽章 */
+    .presence-bar {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      padding: 7px 10px;
+      border-radius: 10px;
+      background: #10151e;
+      border: 1px solid var(--border);
+      font-size: 12px;
+    }
+
+    .presence-list {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 6px;
+    }
+
+    .member-chip {
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+      padding: 3px 8px;
+      border-radius: 999px;
+      background: #182130;
+      border: 1px solid var(--chip-color, #38bdf8);
+      color: #e2e8f0;
+      font-size: 11px;
+      font-weight: 600;
+    }
+
+    .member-dot {
+      width: 7px;
+      height: 7px;
+      border-radius: 999px;
+      background: var(--chip-color, #38bdf8);
+    }
+
+    .activity-text {
+      color: #9fb3c8;
+      max-width: 100%;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+
+    .stage-wrap {
+      width: 100%;
+      display: flex;
+      justify-content: center;
+    }
+
+    .map-stage {
+      position: relative;
+      width: 100%;
+      max-width: 580px;
+      aspect-ratio: 1 / 1;
+      min-height: 300px;
+      border-radius: 16px;
+      overflow: hidden;
+      border: 2px solid var(--border);
+      background: #0b1018;
+      touch-action: manipulation;
+      user-select: none;
+    }
+
+    #mapCanvas {
+      position: absolute;
+      inset: 0;
+      width: 100%;
+      height: 100%;
+      display: block;
+      pointer-events: none;
+    }
+
+    /* 乾淨矩形格線（無多餘對角線） */
+    .grid-overlay {
+      position: absolute;
+      inset: 0;
+      pointer-events: none;
+      background-image:
+        linear-gradient(to right, rgba(255, 255, 255, 0.07) 1px, transparent 1px),
+        linear-gradient(to bottom, rgba(255, 255, 255, 0.07) 1px, transparent 1px);
+      background-size: 12.5% 12.5%;
+    }
+
+    .node {
+      position: absolute;
+      transform: translate(-50%, -50%);
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 3px;
+      z-index: 2;
+      cursor: pointer;
+    }
+
+    .node.selected .icon {
+      outline: 3px solid #ffffff;
+      box-shadow: 0 0 16px rgba(255, 255, 255, 0.92);
+    }
+
+    .node.remote-selected .icon {
+      box-shadow: 0 0 0 3px var(--remote-color, #fbbf24), 0 0 14px var(--remote-color, #fbbf24);
+    }
+
+    .node.dead .icon {
+      opacity: 0.28;
+      filter: grayscale(1);
+      border-color: #64748b !important;
+    }
+
+    /* 單位上方數字血量徽章（取代分段血條，一目了然） */
+    .hp-badge {
+      min-width: 24px;
+      height: 18px;
+      padding: 0 6px;
+      border-radius: 999px;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      font-size: 11px;
+      font-weight: 800;
+      line-height: 1;
+      font-variant-numeric: tabular-nums;
+      letter-spacing: -0.02em;
+      background: rgba(8, 12, 18, 0.94);
+      border: 1px solid rgba(255, 255, 255, 0.26);
+      box-shadow: 0 3px 10px rgba(0, 0, 0, 0.65);
+      color: #e2e8f0;
+    }
+
+    .hp-badge.ok {
+      color: #86efac;
+      border-color: rgba(34, 197, 94, 0.65);
+      background: rgba(10, 34, 22, 0.95);
+    }
+
+    .hp-badge.mid {
+      color: #fde047;
+      border-color: rgba(234, 179, 8, 0.68);
+      background: rgba(38, 30, 8, 0.95);
+    }
+
+    .hp-badge.low {
+      color: #fca5a5;
+      border-color: rgba(239, 68, 68, 0.72);
+      background: rgba(45, 12, 16, 0.95);
+    }
+
+    .node.dead .hp-badge,
+    .hp-badge.dead {
+      color: #94a3b8;
+      border-color: rgba(148, 163, 184, 0.35);
+      background: rgba(20, 24, 32, 0.9);
+      opacity: 0.75;
+    }
+
+    .icon {
+      width: 32px;
+      height: 32px;
+      border-radius: 999px;
+      display: grid;
+      place-items: center;
+      background: rgba(18, 24, 34, 0.94);
+      border: 2px solid rgba(255, 255, 255, 0.24);
+      box-shadow: 0 4px 12px rgba(0, 0, 0, 0.65);
+      transition: opacity 0.15s ease, filter 0.15s ease;
+    }
+
+    .node.blue .icon { border-color: rgba(56, 189, 248, 0.92); }
+    .node.red .icon { border-color: rgba(248, 113, 113, 0.92); }
+    .node.monster-purple .icon {
+      background: rgba(168, 85, 247, 0.95);
+      border-color: #e9d5ff;
+    }
+    .node.monster-gold .icon {
+      background: rgba(20, 26, 36, 0.96);
+      border-color: #f59e0b;
+    }
+    .node.buff-blue .icon {
+      background: rgba(14, 24, 38, 0.96);
+      border-color: #38bdf8;
+    }
+    .node.buff-red .icon {
+      background: rgba(56, 16, 20, 0.96);
+      border-color: #ef4444;
+    }
+
+    .icon svg {
+      width: 22px;
+      height: 22px;
+      display: block;
+      pointer-events: none;
+    }
+
+    /* 點選單位後在旁邊浮出的簡潔 -1 / +1 氣泡 */
+    .quick-popover {
+      position: absolute;
+      z-index: 10;
+      display: none;
+      align-items: center;
+      gap: 4px;
+      padding: 5px 7px;
+      border-radius: 12px;
+      background: rgba(15, 23, 42, 0.96);
+      border: 1px solid rgba(148, 163, 184, 0.55);
+      box-shadow: 0 10px 26px rgba(0, 0, 0, 0.65);
+      transform: translate(-50%, -125%);
+      white-space: nowrap;
+    }
+
+    .quick-popover.open {
+      display: inline-flex;
+    }
+
+    .quick-popover button {
+      padding: 5px 10px;
+      font-size: 13px;
+      border-radius: 8px;
+      background: #1e293b;
+      color: #f8fafc;
+    }
+
+    .quick-label {
+      font-size: 11px;
+      color: #cbd5e1;
+      padding: 0 3px;
+      font-weight: 600;
+    }
+
+    .card {
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      padding: 10px;
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+    }
+
+    .row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      font-size: 13px;
+    }
+
+    .row-wrap {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 6px;
+    }
+
+    .muted {
+      color: var(--muted);
+      font-size: 12px;
+    }
+
+    /* 唯讀三區分組清單 */
+    .list {
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+      max-height: 460px;
+      overflow: auto;
+      padding-right: 2px;
+    }
+
+    .group-section {
+      display: flex;
+      flex-direction: column;
+      gap: 5px;
+      border-radius: 10px;
+      padding: 7px;
+      background: #0d131d;
+      border: 1px solid #1f2a3d;
+    }
+
+    .group-section.blue-zone {
+      border-left: 3px solid #38bdf8;
+      background: rgba(14, 165, 233, 0.06);
+    }
+
+    .group-section.red-zone {
+      border-left: 3px solid #ef4444;
+      background: rgba(239, 68, 68, 0.06);
+    }
+
+    .group-section.monster-zone {
+      border-left: 3px solid #fbbf24;
+      background: rgba(251, 191, 36, 0.06);
+    }
+
+    .group-header {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      font-size: 12px;
+      font-weight: 700;
+      padding: 2px 4px;
+    }
+
+    .group-title {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+    }
+
+    .group-dot {
+      width: 8px;
+      height: 8px;
+      border-radius: 999px;
+    }
+
+    .blue-zone .group-dot { background: #38bdf8; }
+    .blue-zone .group-title { color: #7dd3fc; }
+    .red-zone .group-dot { background: #ef4444; }
+    .red-zone .group-title { color: #fca5a5; }
+    .monster-zone .group-dot { background: #fbbf24; }
+    .monster-zone .group-title { color: #fde68a; }
+
+    .group-count {
+      font-size: 11px;
+      padding: 1px 7px;
+      border-radius: 999px;
+      background: rgba(15, 23, 42, 0.85);
+      border: 1px solid rgba(148, 163, 184, 0.25);
+      color: #cbd5e1;
+    }
+
+    .list-item {
+      display: grid;
+      grid-template-columns: minmax(0, 1fr) 56px auto;
+      gap: 8px;
+      align-items: center;
+      padding: 6px 8px;
+      border-radius: 8px;
+      background: #141c29;
+      border: 1px solid transparent;
+      font-size: 12px;
+      cursor: pointer;
+    }
+
+    .list-item.active {
+      border-color: #ffffff;
+      background: #1c2738;
+    }
+
+    .list-item.dead {
+      opacity: 0.52;
+    }
+
+    .unit-name {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+      font-weight: 600;
+    }
+
+    .unit-swatch {
+      width: 7px;
+      height: 7px;
+      border-radius: 999px;
+      flex: 0 0 auto;
+    }
+
+    .mini-segs {
+      display: grid;
+      grid-template-columns: repeat(var(--segs, 5), minmax(0, 1fr));
+      gap: 1px;
+      height: 6px;
+      padding: 1px;
+      border-radius: 3px;
+      background: rgba(8, 12, 18, 0.9);
+      border: 1px solid rgba(255, 255, 255, 0.16);
+    }
+
+    .mini-seg {
+      background: rgba(148, 163, 184, 0.2);
+      border-radius: 1px;
+    }
+
+    .mini-seg.filled.ok { background: #22c55e; }
+    .mini-seg.filled.mid { background: #eab308; }
+    .mini-seg.filled.low { background: #ef4444; }
+
+    .ratio-pill {
+      font-variant-numeric: tabular-nums;
+      font-size: 11px;
+      font-weight: 700;
+      padding: 2px 6px;
+      border-radius: 6px;
+      background: rgba(15, 23, 42, 0.9);
+      border: 1px solid rgba(148, 163, 184, 0.25);
+      color: #e2e8f0;
+      text-align: center;
+    }
+
+    .ratio-pill.dead {
+      color: #94a3b8;
+      border-color: rgba(148, 163, 184, 0.2);
+    }
+
+    details summary {
+      cursor: pointer;
+      font-size: 13px;
+      font-weight: 600;
+      color: #e2e8f0;
+    }
+
+    .toast {
+      position: fixed;
+      bottom: 16px;
+      left: 50%;
+      transform: translateX(-50%) translateY(20px);
+      background: #1e293b;
+      color: #f8fafc;
+      border: 1px solid #475569;
+      border-radius: 999px;
+      padding: 8px 16px;
+      font-size: 13px;
+      opacity: 0;
+      pointer-events: none;
+      transition: opacity 0.2s ease, transform 0.2s ease;
+      z-index: 99;
+    }
+
+    .toast.show {
+      opacity: 1;
+      transform: translateX(-50%) translateY(0);
+    }
+  </style>
+</head>
+<body class="viewer-locked">
+  <div class="app">
+    <section class="panel">
+      <div class="toolbar">
+        <button id="btnUndo" class="edit-only" type="button" disabled>上一步</button>
+        <button id="btnRedo" class="edit-only" type="button" disabled>下一步</button>
+        <button id="btnRefillTowers" class="edit-only" type="button">只補防禦塔</button>
+        <button id="btnRefillBuffs" class="edit-only" type="button">只補藍紅 Buff</button>
+        <button id="btnRefillMonsters" class="edit-only" type="button">只補魔龍凱薩</button>
+        <button id="btnRefillAll" class="edit-only" type="button">全部補滿</button>
+        <button id="btnSyncNow" type="button">立即同步</button>
+        <span id="roleBadge" class="pill role-view">唯讀鎖定</span>
+        <span id="syncStatus" class="pill">本機＋同裝置同步</span>
+      </div>
+
+      <div class="presence-bar" aria-live="polite">
+        <div id="presenceList" class="presence-list"></div>
+        <div id="activityText" class="activity-text">等待共編動態...</div>
+      </div>
+
+      <div class="stage-wrap">
+        <div id="stage" class="map-stage">
+          <canvas id="mapCanvas" width="800" height="800" aria-label="鎖定小地圖畫布"></canvas>
+          <div class="grid-overlay"></div>
+          <div id="quickPopover" class="quick-popover" role="group" aria-label="快速加減血量">
+            <button id="popMinus" class="edit-only" type="button">-1</button>
+            <span id="popLabel" class="quick-label">0/0</span>
+            <button id="popPlus" class="edit-only" type="button">+1</button>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <aside class="panel">
+      <div class="card">
+        <div class="row"><strong>選中目標</strong><span id="selMeta" class="muted">-</span></div>
+        <div class="row-wrap">
+          <button id="btnMinus" class="edit-only" type="button">-1 格</button>
+          <button id="btnPlus" class="edit-only" type="button">+1 格</button>
+          <button id="btnFullOne" class="edit-only" type="button">補滿此格數</button>
+          <button id="btnZeroOne" class="edit-only" type="button">歸 0（保留）</button>
+        </div>
+      </div>
+
+      <div class="card">
+        <div class="row"><strong>多人即時同步設定</strong><span class="muted">房間與雙編碼</span></div>
+        <div class="row">
+          <input id="roomCode" type="text" value="room-01" placeholder="輸入房間碼" style="flex:1" />
+          <button id="btnSaveSync" type="button">套用</button>
+        </div>
+        <div class="row">
+          <input id="accessCode" type="password" placeholder="輸入編輯碼（可改）或唯讀碼" style="flex:1" />
+          <button id="btnToggleCode" type="button">顯示</button>
+        <button id="btnLockViewer" type="button">鎖定唯讀</button>
+      </div>
+      <span id="codeHint" class="muted">房間編碼：編輯碼 <code>關主</code>（備用：<code>EDIT-01</code>）／唯讀碼 <code>VIEW-01</code>（目前：唯讀）</span>
+      <details id="sbDetails">
+          <summary>跨手機雲端同步（選填 Supabase）</summary>
+          <div style="display:flex;flex-direction:column;gap:6px;margin-top:8px">
+            <input id="sbUrl" type="text" placeholder="Supabase URL (https://xxx.supabase.co)" />
+            <div class="row">
+              <input id="sbKey" type="password" placeholder="Supabase anon key" style="flex:1" />
+              <button id="btnToggleKey" type="button">顯示</button>
+            </div>
+            <span class="muted">事件驅動同步（編輯時、手動同步、回前景）＋ Realtime 推播，無背景輪詢。</span>
+          </div>
+        </details>
+      </div>
+
+      <div class="card">
+        <div class="row"><strong>單位格數清單</strong><span class="muted">唯讀 · 26 單位</span></div>
+        <div id="list" class="list"></div>
+      </div>
+    </aside>
+  </div>
+
+  <div id="toast" class="toast" role="status" aria-live="polite"></div>
+
+  <script>
+    /**
+     * 鎖定的 26 個單位與分段血量規則：
+     * - 第一道防線（外塔）：9 格
+     * - 第二、三道防線（二塔、高地）：12 格
+     * - 主堡：15 格
+     * - 魔龍、凱薩：12 格；藍/紅 Buff：5 格
+     */
+    const LOCKED_NODES = [
+      // 藍方主堡與 9 座防禦塔
+      { id: 'b_core', name: '藍方主堡', group: 'blue', kind: 'core', line: 0, maxSegs: 15, segs: 15, x: 14.5, y: 87.5 },
+      { id: 'b_t1', name: '藍上高地', group: 'blue', kind: 'tower', line: 3, maxSegs: 12, segs: 12, x: 14.5, y: 62.5 },
+      { id: 'b_t2', name: '藍上二塔', group: 'blue', kind: 'tower', line: 2, maxSegs: 12, segs: 12, x: 14.5, y: 42.5 },
+      { id: 'b_t3', name: '藍上外塔', group: 'blue', kind: 'tower', line: 1, maxSegs: 9, segs: 9, x: 14.5, y: 22.5 },
+      { id: 'b_m1', name: '藍中高地', group: 'blue', kind: 'tower', line: 3, maxSegs: 12, segs: 12, x: 28.5, y: 73.0 },
+      { id: 'b_m2', name: '藍中二塔', group: 'blue', kind: 'tower', line: 2, maxSegs: 12, segs: 12, x: 36.5, y: 64.5 },
+      { id: 'b_m3', name: '藍中一塔', group: 'blue', kind: 'tower', line: 1, maxSegs: 9, segs: 9, x: 46.5, y: 54.0 },
+      { id: 'b_b1', name: '藍下高地', group: 'blue', kind: 'tower', line: 3, maxSegs: 12, segs: 12, x: 38.0, y: 87.5 },
+      { id: 'b_b2', name: '藍下二塔', group: 'blue', kind: 'tower', line: 2, maxSegs: 12, segs: 12, x: 57.5, y: 87.5 },
+      { id: 'b_b3', name: '藍下外塔', group: 'blue', kind: 'tower', line: 1, maxSegs: 9, segs: 9, x: 76.5, y: 87.5 },
+
+      // 紅方主堡與 9 座防禦塔
+      { id: 'r_core', name: '紅方主堡', group: 'red', kind: 'core', line: 0, maxSegs: 15, segs: 15, x: 86.5, y: 9.0 },
+      { id: 'r_t1', name: '紅上外塔', group: 'red', kind: 'tower', line: 1, maxSegs: 9, segs: 9, x: 38.5, y: 9.0 },
+      { id: 'r_t2', name: '紅上二塔', group: 'red', kind: 'tower', line: 2, maxSegs: 12, segs: 12, x: 57.5, y: 9.0 },
+      { id: 'r_t3', name: '紅上高地', group: 'red', kind: 'tower', line: 3, maxSegs: 12, segs: 12, x: 75.5, y: 9.0 },
+      { id: 'r_m1', name: '紅中一塔', group: 'red', kind: 'tower', line: 1, maxSegs: 9, segs: 9, x: 57.5, y: 41.0 },
+      { id: 'r_m2', name: '紅中二塔', group: 'red', kind: 'tower', line: 2, maxSegs: 12, segs: 12, x: 67.5, y: 30.5 },
+      { id: 'r_m3', name: '紅中高地', group: 'red', kind: 'tower', line: 3, maxSegs: 12, segs: 12, x: 75.5, y: 21.5 },
+      { id: 'r_b1', name: '紅下外塔', group: 'red', kind: 'tower', line: 1, maxSegs: 9, segs: 9, x: 86.5, y: 75.5 },
+      { id: 'r_b2', name: '紅下二塔', group: 'red', kind: 'tower', line: 2, maxSegs: 12, segs: 12, x: 86.5, y: 56.5 },
+      { id: 'r_b3', name: '紅下高地', group: 'red', kind: 'tower', line: 3, maxSegs: 12, segs: 12, x: 86.5, y: 36.5 },
+
+      // 怪物與 Buff 標誌（魔龍/凱薩 12 格、紅Buff 紅色樣式）
+      { id: 'm_purple', name: '凱薩', group: 'monster-purple', kind: 'kaiser', line: 0, maxSegs: 12, segs: 12, x: 39.5, y: 32.5 },
+      { id: 'm_gold_main', name: '魔龍', group: 'monster-gold', kind: 'dragon', line: 0, maxSegs: 12, segs: 12, x: 63.5, y: 66.5 },
+      { id: 'm_g1', name: '紅Buff', group: 'buff-red', kind: 'buff_red', line: 0, maxSegs: 5, segs: 5, x: 57.5, y: 22.5 },
+      { id: 'm_g2', name: '藍Buff', group: 'buff-blue', kind: 'buff_blue', line: 0, maxSegs: 5, segs: 5, x: 28.5, y: 56.5 },
+      { id: 'm_g3', name: '藍Buff', group: 'buff-blue', kind: 'buff_blue', line: 0, maxSegs: 5, segs: 5, x: 75.5, y: 41.0 },
+      { id: 'm_g4', name: '紅Buff', group: 'buff-red', kind: 'buff_red', line: 0, maxSegs: 5, segs: 5, x: 43.0, y: 75.5 }
+    ];
+
+    const stage = document.getElementById('stage');
+    const mapCanvas = document.getElementById('mapCanvas');
+    const ctx = mapCanvas ? mapCanvas.getContext('2d') : null;
+    const quickPopover = document.getElementById('quickPopover');
+    const popLabel = document.getElementById('popLabel');
+    const popMinus = document.getElementById('popMinus');
+    const popPlus = document.getElementById('popPlus');
+    const listEl = document.getElementById('list');
+    const selMeta = document.getElementById('selMeta');
+    const roomInput = document.getElementById('roomCode');
+    const accessCodeInput = document.getElementById('accessCode');
+    const roleBadge = document.getElementById('roleBadge');
+    const codeHint = document.getElementById('codeHint');
+    const sbUrlInput = document.getElementById('sbUrl');
+    const sbKeyInput = document.getElementById('sbKey');
+    const syncStatus = document.getElementById('syncStatus');
+    const presenceList = document.getElementById('presenceList');
+    const activityText = document.getElementById('activityText');
+    const toastEl = document.getElementById('toast');
+    const btnUndo = document.getElementById('btnUndo');
+    const btnRedo = document.getElementById('btnRedo');
+
+    const CLIENT_COLORS = ['#38bdf8', '#fbbf24', '#34d399', '#f472b6', '#a78bfa'];
+    const clientId = 'user-' + Math.random().toString(36).slice(2, 6);
+    const clientColor = CLIENT_COLORS[Math.floor(Math.random() * CLIENT_COLORS.length)];
+
+    let roomCodes = { editorCode: '關主', viewerCode: 'VIEW-01' };
+    let canEdit = false;
+
+    let nodes = structuredClone(LOCKED_NODES);
+    let selectedId = 'b_m3';
+    let popoverOpen = true;
+    let undoStack = [];
+    let redoStack = [];
+    let remotePeers = new Map();
+    let channel = null;
+    let realtimeSocket = null;
+    let toastTimer = null;
+    let versionSeq = 0;
+
+    function cloneLockedNodes() {
+      if (typeof structuredClone === 'function') return structuredClone(LOCKED_NODES);
+      return JSON.parse(JSON.stringify(LOCKED_NODES));
+    }
+
+    function showToast(msg) {
+      toastEl.textContent = msg;
+      toastEl.classList.add('show');
+      clearTimeout(toastTimer);
+      toastTimer = setTimeout(() => toastEl.classList.remove('show'), 1800);
+    }
+
+    function roomName() {
+      return (roomInput.value || 'room-01').trim();
+    }
+
+    function storageKey() {
+      return `minimap_state_${roomName()}`;
+    }
+
+    function cloneState() {
+      return nodes.map(n => ({ id: n.id, segs: n.segs }));
+    }
+
+    function applyStateSnapshot(snap) {
+      if (!Array.isArray(snap)) return;
+      const map = new Map(snap.map(s => [s.id, s.segs]));
+      nodes.forEach(n => {
+        if (map.has(n.id)) {
+          n.segs = Math.max(0, Math.min(n.maxSegs, Number(map.get(n.id))));
+        }
+      });
+    }
+
+    function resolveRolePermission() {
+      // 雙碼並行驗證：同時接受「關主」與備用碼「EDIT-01」（統一轉小寫與去空白）
+      const rawCode = (accessCodeInput.value || '').trim().toLowerCase();
+      const configuredEditor = String(roomCodes.editorCode || '關主').trim().toLowerCase();
+      const allowedEditors = new Set(['關主', 'edit-01', configuredEditor].filter(Boolean));
+      const viewerCodeLower = String(roomCodes.viewerCode || 'VIEW-01').trim().toLowerCase();
+
+      if (rawCode && allowedEditors.has(rawCode)) {
+        canEdit = true;
+        roleBadge.textContent = '編輯模式';
+        roleBadge.className = 'pill role-edit';
+      } else {
+        canEdit = false;
+        roleBadge.textContent = rawCode === viewerCodeLower ? '唯讀模式' : '唯讀鎖定';
+        roleBadge.className = 'pill role-view';
+      }
+      document.body.classList.toggle('viewer-locked', !canEdit);
+      codeHint.innerHTML = `房間編碼：編輯碼 <code>關主</code>（備用：<code>EDIT-01</code>）／唯讀碼 <code>${roomCodes.viewerCode || 'VIEW-01'}</code>（目前：${canEdit ? '可編輯' : '唯讀'}）`;
+      updateHistoryButtons();
+      if (!canEdit) {
+        popoverOpen = false;
+        positionPopover();
+      }
+    }
+
+    function requireEditor(actionName) {
+      if (canEdit) return true;
+      showToast(`唯讀模式無法「${actionName}」，請輸入編輯碼後按套用`);
+      return false;
+    }
+
+    function pushHistory() {
+      if (!canEdit) return;
+      undoStack.push(cloneState());
+      if (undoStack.length > 40) undoStack.shift();
+      redoStack = [];
+      updateHistoryButtons();
+    }
+
+    function updateHistoryButtons() {
+      btnUndo.disabled = !canEdit || undoStack.length === 0;
+      btnRedo.disabled = !canEdit || redoStack.length === 0;
+    }
+
+    function emblemSvg(kind) {
+      switch (kind) {
+        case 'core':
+          return `<svg viewBox="0 0 24 24" fill="none">
+            <path d="M12 3L20 9L17 20H7L4 9L12 3Z" fill="currentColor" fill-opacity="0.22" stroke="currentColor" stroke-width="2"/>
+            <path d="M12 7L15.5 13L12 17L8.5 13L12 7Z" fill="currentColor"/>
+          </svg>`;
+        case 'tower':
+          return `<svg viewBox="0 0 24 24" fill="none">
+            <path d="M12 3L15.5 8H8.5L12 3Z" fill="currentColor"/>
+            <rect x="9" y="9" width="6" height="9" rx="1" fill="currentColor"/>
+            <path d="M6 20H18" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"/>
+          </svg>`;
+        case 'kaiser':
+          return `<svg viewBox="0 0 24 24" fill="none">
+            <path d="M4 17L9 6L12 10L16 5L20 14L14 19H7L4 17Z" fill="#f3e8ff"/>
+            <circle cx="14.5" cy="11.5" r="1.4" fill="#581c87"/>
+          </svg>`;
+        case 'dragon':
+          return `<svg viewBox="0 0 24 24" fill="none">
+            <path d="M12 4L16 9L21 8L17 14L19 20L12 17L5 20L7 14L3 8L8 9L12 4Z" fill="#fbbf24"/>
+            <path d="M9 12L12 16L15 12L12 10L9 12Z" fill="#111827"/>
+          </svg>`;
+        case 'buff_blue':
+          return `<svg viewBox="0 0 24 24" fill="none">
+            <path d="M5 7L12 19L19 7L15 9.5L12 6L9 9.5L5 7Z" fill="#38bdf8"/>
+            <path d="M9.5 11.5L12 15.5L14.5 11.5H9.5Z" fill="#0b1018"/>
+          </svg>`;
+        case 'buff_red':
+        default:
+          return `<svg viewBox="0 0 24 24" fill="none">
+            <path d="M5 7L12 19L19 7L15 9.5L12 6L9 9.5L5 7Z" fill="#ef4444"/>
+            <path d="M9.5 11.5L12 15.5L14.5 11.5H9.5Z" fill="#2b0c10"/>
+          </svg>`;
+      }
+    }
+
+    function nodeColorHex(node) {
+      if (node.group === 'blue' || node.group === 'buff-blue') return '#38bdf8';
+      if (node.group === 'red' || node.group === 'buff-red') return '#ef4444';
+      if (node.group === 'monster-purple') return '#c084fc';
+      return '#fbbf24';
+    }
+
+    function segStateClass(ratio) {
+      if (ratio > 0.6) return 'ok';
+      if (ratio > 0.25) return 'mid';
+      return 'low';
+    }
+
+    function drawMinimapCanvas() {
+      if (!stage || !mapCanvas || !ctx) return;
+      const rect = stage.getBoundingClientRect();
+      const cssW = Math.max(300, Math.round(rect.width || stage.clientWidth || 580));
+      const cssH = Math.max(300, Math.round(rect.height || stage.clientHeight || cssW));
+      const dpr = Math.min(window.devicePixelRatio || 1, 2);
+
+      mapCanvas.width = Math.round(cssW * dpr);
+      mapCanvas.height = Math.round(cssH * dpr);
+      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+
+      const bgGrad = ctx.createLinearGradient(0, cssH, cssW, 0);
+      bgGrad.addColorStop(0, '#121a26');
+      bgGrad.addColorStop(0.5, '#192231');
+      bgGrad.addColorStop(1, '#231923');
+      ctx.fillStyle = bgGrad;
+      ctx.fillRect(0, 0, cssW, cssH);
+
+      const pad = cssW * 0.14;
+      ctx.save();
+      ctx.lineCap = 'round';
+      ctx.lineJoin = 'round';
+
+      ctx.strokeStyle = 'rgba(148, 163, 184, 0.20)';
+      ctx.lineWidth = cssW * 0.115;
+      ctx.beginPath();
+      ctx.moveTo(pad, cssH - pad);
+      ctx.lineTo(pad, pad);
+      ctx.lineTo(cssW - pad, pad);
+      ctx.moveTo(pad, cssH - pad);
+      ctx.lineTo(cssW - pad, cssH - pad);
+      ctx.lineTo(cssW - pad, pad);
+      ctx.moveTo(pad * 1.15, cssH - pad * 1.15);
+      ctx.lineTo(cssW - pad * 1.15, pad * 1.15);
+      ctx.stroke();
+
+      const riverGrad = ctx.createLinearGradient(cssW * 0.86, cssH * 0.14, cssW * 0.14, cssH * 0.86);
+      riverGrad.addColorStop(0, 'rgba(20, 184, 166, 0.24)');
+      riverGrad.addColorStop(0.5, 'rgba(45, 212, 191, 0.40)');
+      riverGrad.addColorStop(1, 'rgba(14, 165, 233, 0.24)');
+      ctx.strokeStyle = riverGrad;
+      ctx.lineWidth = cssW * 0.13;
+      ctx.beginPath();
+      ctx.moveTo(cssW * 0.86, cssH * 0.14);
+      ctx.lineTo(cssW * 0.14, cssH * 0.86);
+      ctx.stroke();
+
+      ctx.strokeStyle = 'rgba(148, 163, 184, 0.35)';
+      ctx.lineWidth = 2;
+      ctx.strokeRect(pad * 0.72, pad * 0.72, cssW - pad * 1.44, cssH - pad * 1.44);
+      ctx.restore();
+    }
+
+    function renderPresence(activityMsg) {
+      if (activityMsg) activityText.textContent = activityMsg;
+      const entries = [{ id: clientId, label: '你', color: clientColor, selectedId }];
+      remotePeers.forEach((peer, id) => {
+        if (id !== clientId && Date.now() - peer.ts < 25000) {
+          entries.push({ id, label: peer.label || id.slice(-4), color: peer.color, selectedId: peer.selectedId });
+        }
+      });
+      presenceList.innerHTML = entries.map(e =>
+        `<span class="member-chip" style="--chip-color:${e.color}"><span class="member-dot"></span>${e.label}</span>`
+      ).join('');
+    }
+
+    function applyRemoteRow(row) {
+      if (!row) return;
+      if (row.editor_code) roomCodes.editorCode = String(row.editor_code);
+      if (row.viewer_code) roomCodes.viewerCode = String(row.viewer_code);
+      resolveRolePermission();
+
+      const payload = row.payload || {};
+      const incomingSeq = Number(payload.seq ?? row.seq ?? 0);
+      if (Array.isArray(payload.snap) && incomingSeq > versionSeq) {
+        versionSeq = incomingSeq;
+        applyStateSnapshot(payload.snap);
+        try {
+          localStorage.setItem(storageKey(), JSON.stringify({ snap: payload.snap, seq: versionSeq, ts: Date.now() }));
+        } catch {}
+        render(false, payload.updatedBy ? `${payload.updatedBy} 同步了血量` : '雲端已同步最新血量');
+      }
+    }
+
+    async function pullSupabaseState() {
+      const url = (sbUrlInput.value || '').trim().replace(/\/+$/, '');
+      const keySb = (sbKeyInput.value || '').trim();
+      if (!url || !keySb) return;
+      try {
+        const room = encodeURIComponent(roomName());
+        const res = await fetch(`${url}/rest/v1/minimap_rooms?room=eq.${room}&select=room,editor_code,viewer_code,payload,seq`, {
+          headers: {
+            apikey: keySb,
+            Authorization: `Bearer ${keySb}`
+          }
+        });
+        if (!res.ok) throw new Error(String(res.status));
+        const rows = await res.json();
+        if (Array.isArray(rows) && rows[0]) {
+          applyRemoteRow(rows[0]);
+          syncStatus.textContent = 'Realtime 已連線';
+          syncStatus.classList.add('sync-on');
+        }
+      } catch {
+        syncStatus.textContent = '雲端連線失敗（已存本機）';
+        syncStatus.classList.remove('sync-on');
+      }
+    }
+
+    function setupRealtimeSocket() {
+      if (realtimeSocket) {
+        try { realtimeSocket.close(); } catch {}
+        realtimeSocket = null;
+      }
+      const url = (sbUrlInput.value || '').trim().replace(/\/+$/, '');
+      const keySb = (sbKeyInput.value || '').trim();
+      if (!url || !keySb) {
+        syncStatus.textContent = '本機＋同裝置同步';
+        syncStatus.classList.remove('sync-on');
+        return;
+      }
+
+      pullSupabaseState();
+
+      try {
+        const wsBase = url.replace(/^https:\/\//i, 'wss://').replace(/^http:\/\//i, 'ws://');
+        const wsUrl = `${wsBase}/realtime/v1/websocket?apikey=${encodeURIComponent(keySb)}&vsn=1.0.0`;
+        const ws = new WebSocket(wsUrl);
+        realtimeSocket = ws;
+
+        ws.onopen = () => {
+          const topic = `realtime:public:minimap_rooms:room=eq.${roomName()}`;
+          ws.send(JSON.stringify({
+            topic,
+            event: 'phx_join',
+            payload: {
+              config: {
+                broadcast: { self: false },
+                postgres_changes: [{ event: '*', schema: 'public', table: 'minimap_rooms', filter: `room=eq.${roomName()}` }]
+              }
+            },
+            ref: '1'
+          }));
+          syncStatus.textContent = 'Realtime 已連線';
+          syncStatus.classList.add('sync-on');
+        };
+
+        ws.onmessage = (ev) => {
+          try {
+            const msg = JSON.parse(ev.data);
+            const record = msg?.payload?.data?.record || msg?.payload?.record;
+            if (record && record.room === roomName()) {
+              applyRemoteRow(record);
+            }
+          } catch {}
+        };
+
+        ws.onclose = () => {
+          syncStatus.textContent = 'Realtime 待重連（按立即同步）';
+          syncStatus.classList.remove('sync-on');
+        };
+      } catch {}
+    }
+
+    function setupChannel() {
+      if (channel) channel.close();
+      try {
+        channel = new BroadcastChannel(storageKey());
+        channel.onmessage = (ev) => {
+          const data = ev.data || {};
+          if (data.sender === clientId) return;
+          if (data.type === 'state' && Array.isArray(data.snap)) {
+            const incomingSeq = Number(data.seq || 0);
+            if (incomingSeq <= versionSeq) return;
+            versionSeq = incomingSeq;
+            applyStateSnapshot(data.snap);
+            render(false, data.activity || '隊友更新了血量');
+          } else if (data.type === 'presence') {
+            remotePeers.set(data.sender, {
+              color: data.color || '#fbbf24',
+              selectedId: data.selectedId,
+              ts: Date.now()
+            });
+            renderPresence(data.activity);
+            render(false);
+          }
+        };
+      } catch {
+        channel = null;
+      }
+      setupRealtimeSocket();
+      postPresence('已加入房間');
+    }
+
+    function postPresence(activityMsg) {
+      remotePeers.set(clientId, { color: clientColor, selectedId, ts: Date.now() });
+      channel?.postMessage({
+        type: 'presence',
+        sender: clientId,
+        color: clientColor,
+        selectedId,
+        activity: activityMsg
+      });
+      renderPresence(activityMsg);
+    }
+
+    async function broadcastState(activityMsg, forceCloudPush = false) {
+      if (!canEdit && !forceCloudPush) return;
+      versionSeq += 1;
+      const snap = cloneState();
+      try {
+        localStorage.setItem(storageKey(), JSON.stringify({ snap, seq: versionSeq, ts: Date.now() }));
+      } catch {}
+      channel?.postMessage({
+        type: 'state',
+        sender: clientId,
+        color: clientColor,
+        seq: versionSeq,
+        snap,
+        activity: activityMsg
+      });
+
+      const url = (sbUrlInput.value || '').trim().replace(/\/+$/, '');
+      const keySb = (sbKeyInput.value || '').trim();
+      if (url && keySb && canEdit) {
+        try {
+          const res = await fetch(`${url}/rest/v1/minimap_rooms`, {
+            method: 'POST',
+            headers: {
+              'Content-Type': 'application/json',
+              apikey: keySb,
+              Authorization: `Bearer ${keySb}`,
+              Prefer: 'resolution=merge-duplicates'
+            },
+            body: JSON.stringify({
+              room: roomName(),
+              editor_code: roomCodes.editorCode,
+              viewer_code: roomCodes.viewerCode,
+              seq: versionSeq,
+              payload: { snap, seq: versionSeq, updatedBy: clientId }
+            })
+          });
+          if (!res.ok) throw new Error(String(res.status));
+          syncStatus.textContent = '雲端已同步';
+          syncStatus.classList.add('sync-on');
+        } catch {
+          syncStatus.textContent = '雲端連線失敗（已存本機）';
+          syncStatus.classList.remove('sync-on');
+        }
+      } else {
+        syncStatus.textContent = '本機＋同裝置同步';
+        syncStatus.classList.remove('sync-on');
+      }
+      renderPresence(activityMsg);
+    }
+
+    function loadLocal() {
+      nodes = cloneLockedNodes();
+      versionSeq = 0;
+      try {
+        const raw = localStorage.getItem(storageKey());
+        if (!raw) return;
+        const parsed = JSON.parse(raw);
+        if (Array.isArray(parsed.snap)) {
+          applyStateSnapshot(parsed.snap);
+          versionSeq = Number(parsed.seq || 0);
+        }
+      } catch {}
+    }
+
+    function positionPopover() {
+      const cur = nodes.find(n => n.id === selectedId);
+      if (!cur || !popoverOpen || !canEdit) {
+        quickPopover.classList.remove('open');
+        return;
+      }
+      let px = cur.x;
+      if (px < 18) px = 22;
+      if (px > 82) px = 78;
+      quickPopover.style.left = `${px}%`;
+      quickPopover.style.top = `${Math.max(14, cur.y)}%`;
+      popLabel.textContent = `${cur.name} ${cur.segs}/${cur.maxSegs}`;
+      quickPopover.classList.add('open');
+    }
+
+    function adjustSegs(nodeId, delta, activityLabel) {
+      if (!requireEditor('調整血量')) return;
+      const n = nodes.find(x => x.id === nodeId);
+      if (!n) return;
+      const next = Math.max(0, Math.min(n.maxSegs, n.segs + delta));
+      if (next === n.segs) return;
+      pushHistory();
+      n.segs = next;
+      const msg = activityLabel || `你將「${n.name}」調為 ${n.segs}/${n.maxSegs} 格`;
+      render(true, msg);
+    }
+
+    function setSegs(nodeId, val, activityLabel) {
+      if (!requireEditor('修改血量')) return;
+      const n = nodes.find(x => x.id === nodeId);
+      if (!n) return;
+      const next = Math.max(0, Math.min(n.maxSegs, val));
+      if (next === n.segs) return;
+      pushHistory();
+      n.segs = next;
+      render(true, activityLabel || `你將「${n.name}」調為 ${n.segs}/${n.maxSegs} 格`);
+    }
+
+    function buildReadOnlyItem(n, isDead) {
+      const ratio = n.maxSegs > 0 ? n.segs / n.maxSegs : 0;
+      const segClass = segStateClass(ratio);
+      const item = document.createElement('div');
+      item.className = `list-item ${n.id === selectedId ? 'active' : ''} ${isDead ? 'dead' : ''}`;
+
+      const miniSegsHtml = Array.from({ length: n.maxSegs }, (_, idx) =>
+        `<span class="mini-seg ${idx < n.segs ? `filled ${segClass}` : ''}"></span>`
+      ).join('');
+
+      item.innerHTML = `
+        <span class="unit-name">
+          <span class="unit-swatch" style="background:${nodeColorHex(n)}"></span>
+          <span>${n.name}</span>
+        </span>
+        <div class="mini-segs" style="--segs:${n.maxSegs}" aria-hidden="true">${miniSegsHtml}</div>
+        <span class="ratio-pill ${isDead ? 'dead' : ''}">${n.segs}/${n.maxSegs}</span>
+      `;
+      item.addEventListener('click', () => {
+        selectedId = n.id;
+        popoverOpen = canEdit;
+        render(false);
+        postPresence(`你選中了「${n.name}」`);
+      });
+      return item;
+    }
+
+    function render(shouldBroadcast = false, activityMsg = '') {
+      drawMinimapCanvas();
+      stage.querySelectorAll('.node').forEach(el => el.remove());
+      listEl.innerHTML = '';
+
+      const remoteByNode = new Map();
+      remotePeers.forEach((peer, id) => {
+        if (id !== clientId && peer.selectedId) {
+          remoteByNode.set(peer.selectedId, peer.color);
+        }
+      });
+
+      const blueItems = [];
+      const redItems = [];
+      const monsterItems = [];
+
+      nodes.forEach(n => {
+        const ratio = n.maxSegs > 0 ? n.segs / n.maxSegs : 0;
+        const segClass = segStateClass(ratio);
+        const isDead = n.segs <= 0;
+        const badgeClass = isDead ? 'dead' : segClass;
+        const remoteColor = remoteByNode.get(n.id);
+
+        const el = document.createElement('div');
+        el.className = `node ${n.group} ${n.id === selectedId ? 'selected' : ''} ${remoteColor ? 'remote-selected' : ''} ${isDead ? 'dead' : ''}`;
+        el.style.left = `${n.x}%`;
+        el.style.top = `${n.y}%`;
+        el.style.color = n.group === 'blue' ? '#38bdf8' : n.group === 'red' ? '#f87171' : '#fbbf24';
+        if (remoteColor) el.style.setProperty('--remote-color', remoteColor);
+
+        el.innerHTML = `
+          <div class="hp-badge ${badgeClass}" title="${n.name} ${n.segs}/${n.maxSegs}">${n.segs}</div>
+          <div class="icon">${emblemSvg(n.kind)}</div>
+        `;
+        el.addEventListener('click', (e) => {
+          e.stopPropagation();
+          selectedId = n.id;
+          popoverOpen = canEdit;
+          render(false);
+          postPresence(`你選中了「${n.name}」`);
+        });
+        stage.appendChild(el);
+
+        const rowEl = buildReadOnlyItem(n, isDead);
+        if (n.group === 'blue') blueItems.push(rowEl);
+        else if (n.group === 'red') redItems.push(rowEl);
+        else monsterItems.push(rowEl);
+      });
+
+      const groups = [
+        { cls: 'blue-zone', title: '藍色方', items: blueItems },
+        { cls: 'red-zone', title: '紅色方', items: redItems },
+        { cls: 'monster-zone', title: '小怪', items: monsterItems }
+      ];
+
+      groups.forEach(g => {
+        const sec = document.createElement('div');
+        sec.className = `group-section ${g.cls}`;
+        sec.innerHTML = `
+          <div class="group-header">
+            <span class="group-title"><span class="group-dot"></span>${g.title}</span>
+            <span class="group-count">${g.items.length}</span>
+          </div>
+        `;
+        g.items.forEach(row => sec.appendChild(row));
+        listEl.appendChild(sec);
+      });
+
+      const cur = nodes.find(x => x.id === selectedId);
+      if (cur) {
+        selMeta.textContent = `${cur.name}（${cur.segs}/${cur.maxSegs} 格）`;
+      }
+      positionPopover();
+      renderPresence(activityMsg);
+      if (shouldBroadcast) broadcastState(activityMsg);
+    }
+
+    stage.addEventListener('click', () => {
+      popoverOpen = false;
+      positionPopover();
+    });
+
+    popMinus.addEventListener('click', (e) => {
+      e.stopPropagation();
+      adjustSegs(selectedId, -1);
+    });
+    popPlus.addEventListener('click', (e) => {
+      e.stopPropagation();
+      adjustSegs(selectedId, 1);
+    });
+
+    document.getElementById('btnMinus').addEventListener('click', () => adjustSegs(selectedId, -1));
+    document.getElementById('btnPlus').addEventListener('click', () => adjustSegs(selectedId, 1));
+    document.getElementById('btnFullOne').addEventListener('click', () => {
+      const cur = nodes.find(x => x.id === selectedId);
+      if (cur) setSegs(cur.id, cur.maxSegs, `你補滿了「${cur.name}」`);
+    });
+    document.getElementById('btnZeroOne').addEventListener('click', () => {
+      const cur = nodes.find(x => x.id === selectedId);
+      if (cur) setSegs(cur.id, 0, `你將「${cur.name}」歸 0`);
+    });
+
+    btnUndo.addEventListener('click', () => {
+      if (!requireEditor('上一步') || !undoStack.length) return;
+      redoStack.push(cloneState());
+      const prev = undoStack.pop();
+      applyStateSnapshot(prev);
+      updateHistoryButtons();
+      render(true, '你執行了「上一步」');
+      showToast('已還原上一步');
+    });
+
+    btnRedo.addEventListener('click', () => {
+      if (!requireEditor('下一步') || !redoStack.length) return;
+      undoStack.push(cloneState());
+      const next = redoStack.pop();
+      applyStateSnapshot(next);
+      updateHistoryButtons();
+      render(true, '你執行了「下一步」');
+      showToast('已重做下一步');
+    });
+
+    function refillWhere(pred, label) {
+      if (!requireEditor(label)) return;
+      pushHistory();
+      nodes.filter(pred).forEach(n => { n.segs = n.maxSegs; });
+      render(true, `你${label}`);
+      showToast(label);
+    }
+
+    document.getElementById('btnRefillTowers').addEventListener('click', () =>
+      refillWhere(n => n.kind === 'tower' || n.kind === 'core', '補滿防禦塔與主堡')
+    );
+    document.getElementById('btnRefillBuffs').addEventListener('click', () =>
+      refillWhere(n => n.kind === 'buff_blue' || n.kind === 'buff_red', '補滿藍紅 Buff')
+    );
+    document.getElementById('btnRefillMonsters').addEventListener('click', () =>
+      refillWhere(n => n.kind === 'kaiser' || n.kind === 'dragon', '補滿魔龍與凱薩')
+    );
+    document.getElementById('btnRefillAll').addEventListener('click', () =>
+      refillWhere(() => true, '全部補滿')
+    );
+
+    document.getElementById('btnSyncNow').addEventListener('click', async () => {
+      await pullSupabaseState();
+      if (canEdit) {
+        await broadcastState('手動同步血量', true);
+      } else {
+        postPresence('已手動同步');
+      }
+      showToast('已同步最新狀態');
+    });
+
+    // 切換編碼輸入框明碼／隱藏，並支援一鍵鎖定唯讀
+    const btnToggleCode = document.getElementById('btnToggleCode');
+    if (btnToggleCode) {
+      btnToggleCode.addEventListener('click', () => {
+        const isPass = accessCodeInput.type === 'password';
+        accessCodeInput.type = isPass ? 'text' : 'password';
+        btnToggleCode.textContent = isPass ? '隱藏' : '顯示';
+      });
+    }
+
+    const btnLockViewer = document.getElementById('btnLockViewer');
+    if (btnLockViewer) {
+      btnLockViewer.addEventListener('click', () => {
+        accessCodeInput.value = '';
+        accessCodeInput.type = 'password';
+        if (btnToggleCode) btnToggleCode.textContent = '顯示';
+        resolveRolePermission();
+        showToast('已鎖定為唯讀模式');
+      });
+    }
+
+    // 支援中文輸入法組字完成（compositionend）與貼上（paste）後即時更新權限
+    let isComposingAccessCode = false;
+    accessCodeInput.addEventListener('compositionstart', () => {
+      isComposingAccessCode = true;
+    });
+    accessCodeInput.addEventListener('compositionend', (e) => {
+      isComposingAccessCode = false;
+      accessCodeInput.value = (e.data ? accessCodeInput.value : accessCodeInput.value).trim();
+      resolveRolePermission();
+    });
+    accessCodeInput.addEventListener('paste', () => {
+      setTimeout(() => {
+        if (!isComposingAccessCode) {
+          accessCodeInput.value = accessCodeInput.value.trim();
+          resolveRolePermission();
+        }
+      }, 0);
+    });
+    accessCodeInput.addEventListener('input', () => {
+      if (!isComposingAccessCode) {
+        resolveRolePermission();
+      }
+    });
+
+    document.querySelectorAll('input').forEach(inp => {
+      inp.addEventListener('focus', () => {
+        setTimeout(() => inp.scrollIntoView({ block: 'nearest', behavior: 'smooth' }), 180);
+      });
+    });
+
+    document.getElementById('btnSaveSync').addEventListener('click', () => {
+      resolveRolePermission();
+      undoStack = [];
+      redoStack = [];
+      updateHistoryButtons();
+      loadLocal();
+      setupChannel();
+      render(false, `已切換至房間 ${roomName()}（${canEdit ? '編輯' : '唯讀'}）`);
+      showToast(canEdit ? '已套用：編輯模式' : '已套用：唯讀模式');
+    });
+
+    document.addEventListener('visibilitychange', () => {
+      if (document.visibilityState === 'visible') {
+        pullSupabaseState();
+        postPresence('回到畫面，已同步');
+      }
+    });
+
+    if (typeof ResizeObserver !== 'undefined') {
+      const ro = new ResizeObserver(() => {
+        drawMinimapCanvas();
+        positionPopover();
+      });
+      ro.observe(stage);
+    }
+    window.addEventListener('resize', () => {
+      drawMinimapCanvas();
+      positionPopover();
+    });
+    window.addEventListener('load', () => {
+      drawMinimapCanvas();
+      positionPopover();
+    });
+
+    resolveRolePermission();
+    loadLocal();
+    setupChannel();
+    updateHistoryButtons();
+    render(false, '已載入小地圖');
+  </script>
+</body>
+</html>
