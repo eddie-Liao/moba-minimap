@@ -650,7 +650,7 @@
           <button id="btnToggleCode" type="button">顯示</button>
         <button id="btnLockViewer" type="button">鎖定唯讀</button>
       </div>
-      <span id="codeHint" class="muted">房間編碼：編輯碼 <code>關主</code>（備用：<code>EDIT-01</code>）／唯讀碼 <code>VIEW-01</code>（目前：唯讀）</span>
+      <span id="codeHint" class="muted">目前：唯讀</span>
       <details id="sbDetails">
           <summary>跨手機雲端同步（選填 Supabase）</summary>
           <div style="display:flex;flex-direction:column;gap:6px;margin-top:8px">
@@ -659,7 +659,7 @@
               <input id="sbKey" type="password" placeholder="Supabase anon key" style="flex:1" />
               <button id="btnToggleKey" type="button">顯示</button>
             </div>
-            <span class="muted">事件驅動同步（編輯時、手動同步、回前景）＋ Realtime 推播，無背景輪詢。</span>
+            <span class="muted">約每 1.5 秒自動更新一次，畫面在背景時暫停。</span>
           </div>
         </details>
       </div>
@@ -674,6 +674,11 @@
   <div id="toast" class="toast" role="status" aria-live="polite"></div>
 
   <script>
+    // ===== 雲端同步設定：把 Supabase 的兩個值貼在引號中間 =====
+    const SUPABASE_URL = 'https://hxhowyszlcsrvozbjspf.supabase.co';
+    const SUPABASE_KEY = 'sb_publishable_rUjD_TVGOehv7AwQnRvJCA_ZMZ6kSpm';
+    // =======================================================
+
     /**
      * 鎖定的 26 個單位與分段血量規則：
      * - 第一道防線（外塔）：9 格
@@ -751,7 +756,15 @@
     let redoStack = [];
     let remotePeers = new Map();
     let channel = null;
-    let realtimeSocket = null;
+    // 雲端同步狀態
+    const POLL_MS = 1500;
+    let cloudCode = '';        // 已通過伺服器檢查的編輯碼
+    let cloudSegs = null;      // 雲端最後確認的血量
+    let cloudSeq = -1;
+    let queue = [];            // 還沒送達雲端的變更
+    let sending = false;
+    let pollTimer = null;
+    let cloudGen = 0;          // 換房間後，忽略舊房間的回應
     let toastTimer = null;
     let versionSeq = 0;
 
@@ -789,7 +802,56 @@
       });
     }
 
+    function cloudCfg() {
+      const url = (sbUrlInput.value || '').trim().replace(/\/+$/, '');
+      const key = (sbKeyInput.value || '').trim();
+      return url && key ? { url, key } : null;
+    }
+
+    async function cloudFetch(path, body) {
+      const { url, key } = cloudCfg();
+      const ctl = new AbortController();
+      const t = setTimeout(() => ctl.abort(), 8000);
+      try {
+        const res = await fetch(`${url}/rest/v1/${path}`, {
+          method: body ? 'POST' : 'GET',
+          cache: 'no-store',
+          signal: ctl.signal,
+          headers: { apikey: key, Authorization: `Bearer ${key}`, 'Content-Type': 'application/json' },
+          body: body ? JSON.stringify(body) : undefined
+        });
+        if (!res.ok) { const e = new Error(String(res.status)); e.status = res.status; throw e; }
+        return await res.json();
+      } finally { clearTimeout(t); }
+    }
+
+    function setSync(text, on) {
+      syncStatus.textContent = text;
+      syncStatus.classList.toggle('sync-on', on);
+    }
+
+    async function checkCloudCode() {
+      const code = (accessCodeInput.value || '').trim();
+      cloudCode = '';
+      if (code) {
+        try {
+          if (await cloudFetch('rpc/minimap_check', { p_code: code })) cloudCode = code;
+        } catch { showToast('連不上雲端，無法確認編輯碼'); }
+      }
+      resolveRolePermission();
+    }
+
     function resolveRolePermission() {
+      if (cloudCfg()) {
+        canEdit = !!cloudCode && (accessCodeInput.value || '').trim() === cloudCode;
+        roleBadge.textContent = canEdit ? '編輯模式' : '唯讀模式';
+        roleBadge.className = canEdit ? 'pill role-edit' : 'pill role-view';
+        document.body.classList.toggle('viewer-locked', !canEdit);
+        codeHint.textContent = canEdit ? '目前：可編輯' : '目前：唯讀（輸入編輯碼後按「套用」）';
+        updateHistoryButtons();
+        if (!canEdit) { popoverOpen = false; positionPopover(); }
+        return;
+      }
       // 雙碼並行驗證：同時接受「關主」與備用碼「EDIT-01」（統一轉小寫與去空白）
       const rawCode = (accessCodeInput.value || '').trim().toLowerCase();
       const configuredEditor = String(roomCodes.editorCode || '關主').trim().toLowerCase();
@@ -820,12 +882,34 @@
       return false;
     }
 
-    function pushHistory() {
-      if (!canEdit) return;
-      undoStack.push(cloneState());
-      if (undoStack.length > 40) undoStack.shift();
-      redoStack = [];
+    // 所有編輯都走這裡：change = { id, d } 加減，或 { id, set } 指定
+    function commit(changes, msg, history = 'new') {
+      const inverse = [];
+      const real = [];
+      changes.forEach(c => {
+        const n = nodes.find(x => x.id === c.id);
+        if (!n) return;
+        const next = Math.max(0, Math.min(n.maxSegs, c.set ?? n.segs + c.d));
+        if (next === n.segs && c.set === undefined) return;
+        if (next !== n.segs) inverse.push({ id: n.id, d: n.segs - next });
+        n.segs = next;
+        real.push({ ...c, max: n.maxSegs });
+      });
+      // 復原只還原自己改的部分，不會動到別人的
+      if (inverse.length) {
+        if (history === 'undo') redoStack.push(inverse);
+        else {
+          undoStack.push(inverse);
+          if (undoStack.length > 40) undoStack.shift();
+          if (history === 'new') redoStack = [];
+        }
+      }
       updateHistoryButtons();
+      if (cloudCfg()) {
+        if (real.length) queue.push({ op: clientId + '-' + Date.now() + '-' + Math.random().toString(36).slice(2), changes: real });
+        render(false, msg);
+        flushQueue();
+      } else render(true, msg);
     }
 
     function updateHistoryButtons() {
@@ -949,102 +1033,86 @@
       ).join('');
     }
 
-    function applyRemoteRow(row) {
-      if (!row) return;
-      if (row.editor_code) roomCodes.editorCode = String(row.editor_code);
-      if (row.viewer_code) roomCodes.viewerCode = String(row.viewer_code);
-      resolveRolePermission();
-
-      const payload = row.payload || {};
-      const incomingSeq = Number(payload.seq ?? row.seq ?? 0);
-      if (Array.isArray(payload.snap) && incomingSeq > versionSeq) {
-        versionSeq = incomingSeq;
-        applyStateSnapshot(payload.snap);
-        try {
-          localStorage.setItem(storageKey(), JSON.stringify({ snap: payload.snap, seq: versionSeq, ts: Date.now() }));
-        } catch {}
-        render(false, payload.updatedBy ? `${payload.updatedBy} 同步了血量` : '雲端已同步最新血量');
-      }
+    // 以雲端血量為底，再疊上自己還沒送達的變更
+    function rebuildFromCloud(msg) {
+      const before = JSON.stringify(cloneState());
+      nodes.forEach(n => { n.segs = Number(cloudSegs?.[n.id] ?? n.maxSegs); });
+      queue.forEach(q => q.changes.forEach(c => {
+        const n = nodes.find(x => x.id === c.id);
+        if (n) n.segs = Math.max(0, Math.min(n.maxSegs, c.set ?? n.segs + c.d));
+      }));
+      if (JSON.stringify(cloneState()) !== before) render(false, msg);
     }
 
-    async function pullSupabaseState() {
-      const url = (sbUrlInput.value || '').trim().replace(/\/+$/, '');
-      const keySb = (sbKeyInput.value || '').trim();
-      if (!url || !keySb) return;
+    function acceptCloud(row, msg) {
+      if (Number(row.seq) <= cloudSeq) return;
+      cloudSeq = Number(row.seq);
+      cloudSegs = row.segs || {};
+      rebuildFromCloud(msg);
+    }
+
+    async function pullCloud() {
+      if (!cloudCfg()) return false;
+      const gen = cloudGen;
       try {
-        const room = encodeURIComponent(roomName());
-        const res = await fetch(`${url}/rest/v1/minimap_rooms?room=eq.${room}&select=room,editor_code,viewer_code,payload,seq`, {
-          headers: {
-            apikey: keySb,
-            Authorization: `Bearer ${keySb}`
-          }
-        });
-        if (!res.ok) throw new Error(String(res.status));
-        const rows = await res.json();
-        if (Array.isArray(rows) && rows[0]) {
-          applyRemoteRow(rows[0]);
-          syncStatus.textContent = 'Realtime 已連線';
-          syncStatus.classList.add('sync-on');
-        }
+        const rows = await cloudFetch(`minimap_rooms?room=eq.${encodeURIComponent(roomName())}&seq=gt.${cloudSeq}&select=seq,segs`);
+        if (gen !== cloudGen) return false;
+        if (rows[0]) acceptCloud(rows[0], '雲端已同步最新血量');
+        else if (cloudSeq < 0) { cloudSeq = 0; cloudSegs = {}; rebuildFromCloud('已連上雲端'); }
+        if (!queue.length) setSync('雲端已連線', true);
+        return true;
       } catch {
-        syncStatus.textContent = '雲端連線失敗（已存本機）';
-        syncStatus.classList.remove('sync-on');
+        if (gen === cloudGen) setSync('雲端連線失敗，重試中', false);
+        return false;
       }
     }
 
-    function setupRealtimeSocket() {
-      if (realtimeSocket) {
-        try { realtimeSocket.close(); } catch {}
-        realtimeSocket = null;
-      }
-      const url = (sbUrlInput.value || '').trim().replace(/\/+$/, '');
-      const keySb = (sbKeyInput.value || '').trim();
-      if (!url || !keySb) {
-        syncStatus.textContent = '本機＋同裝置同步';
-        syncStatus.classList.remove('sync-on');
-        return;
-      }
-
-      pullSupabaseState();
-
+    async function flushQueue() {
+      if (sending || !queue.length || !cloudCfg()) return;
+      sending = true;
       try {
-        const wsBase = url.replace(/^https:\/\//i, 'wss://').replace(/^http:\/\//i, 'ws://');
-        const wsUrl = `${wsBase}/realtime/v1/websocket?apikey=${encodeURIComponent(keySb)}&vsn=1.0.0`;
-        const ws = new WebSocket(wsUrl);
-        realtimeSocket = ws;
+        while (queue.length) {
+          const item = queue[0];
+          const gen = cloudGen;
+          setSync('同步中…', true);
+          const row = await cloudFetch('rpc/minimap_apply', {
+            p_room: roomName(), p_code: cloudCode, p_op: item.op, p_changes: item.changes
+          });
+          if (gen !== cloudGen) continue;
+          queue.shift();
+          acceptCloud(row, '雲端已同步最新血量');
+          rebuildFromCloud('雲端已同步最新血量');
+        }
+        setSync('雲端已連線', true);
+      } catch (e) {
+        if (e.status === 401 || e.status === 403) {
+          queue = [];
+          cloudCode = '';
+          resolveRolePermission();
+          rebuildFromCloud('編輯碼已失效');
+          showToast('編輯碼已失效，請重新輸入');
+        } else setSync(`尚未送出 ${queue.length} 筆，重試中`, false);
+      } finally { sending = false; }
+    }
 
-        ws.onopen = () => {
-          const topic = `realtime:public:minimap_rooms:room=eq.${roomName()}`;
-          ws.send(JSON.stringify({
-            topic,
-            event: 'phx_join',
-            payload: {
-              config: {
-                broadcast: { self: false },
-                postgres_changes: [{ event: '*', schema: 'public', table: 'minimap_rooms', filter: `room=eq.${roomName()}` }]
-              }
-            },
-            ref: '1'
-          }));
-          syncStatus.textContent = 'Realtime 已連線';
-          syncStatus.classList.add('sync-on');
-        };
-
-        ws.onmessage = (ev) => {
-          try {
-            const msg = JSON.parse(ev.data);
-            const record = msg?.payload?.data?.record || msg?.payload?.record;
-            if (record && record.room === roomName()) {
-              applyRemoteRow(record);
-            }
-          } catch {}
-        };
-
-        ws.onclose = () => {
-          syncStatus.textContent = 'Realtime 待重連（按立即同步）';
-          syncStatus.classList.remove('sync-on');
-        };
-      } catch {}
+    function startCloud() {
+      clearTimeout(pollTimer);
+      cloudGen += 1;
+      cloudSeq = -1;
+      cloudSegs = null;
+      queue = [];
+      if (!cloudCfg()) { setSync('本機＋同裝置同步', false); return; }
+      setSync('雲端連線中…', false);
+      const gen = cloudGen;
+      const tick = async () => {
+        if (gen !== cloudGen) return;
+        if (document.visibilityState === 'visible') {
+          await flushQueue();
+          await pullCloud();
+        }
+        if (gen === cloudGen) pollTimer = setTimeout(tick, POLL_MS + Math.random() * 300);
+      };
+      tick();
     }
 
     function setupChannel() {
@@ -1054,7 +1122,7 @@
         channel.onmessage = (ev) => {
           const data = ev.data || {};
           if (data.sender === clientId) return;
-          if (data.type === 'state' && Array.isArray(data.snap)) {
+          if (data.type === 'state' && !cloudCfg() && Array.isArray(data.snap)) {
             const incomingSeq = Number(data.seq || 0);
             if (incomingSeq <= versionSeq) return;
             versionSeq = incomingSeq;
@@ -1073,7 +1141,7 @@
       } catch {
         channel = null;
       }
-      setupRealtimeSocket();
+      startCloud();
       postPresence('已加入房間');
     }
 
@@ -1091,7 +1159,7 @@
 
     async function broadcastState(activityMsg, forceCloudPush = false) {
       if (!canEdit && !forceCloudPush) return;
-      versionSeq += 1;
+      versionSeq = Math.max(versionSeq + 1, Date.now());
       const snap = cloneState();
       try {
         localStorage.setItem(storageKey(), JSON.stringify({ snap, seq: versionSeq, ts: Date.now() }));
@@ -1105,37 +1173,7 @@
         activity: activityMsg
       });
 
-      const url = (sbUrlInput.value || '').trim().replace(/\/+$/, '');
-      const keySb = (sbKeyInput.value || '').trim();
-      if (url && keySb && canEdit) {
-        try {
-          const res = await fetch(`${url}/rest/v1/minimap_rooms`, {
-            method: 'POST',
-            headers: {
-              'Content-Type': 'application/json',
-              apikey: keySb,
-              Authorization: `Bearer ${keySb}`,
-              Prefer: 'resolution=merge-duplicates'
-            },
-            body: JSON.stringify({
-              room: roomName(),
-              editor_code: roomCodes.editorCode,
-              viewer_code: roomCodes.viewerCode,
-              seq: versionSeq,
-              payload: { snap, seq: versionSeq, updatedBy: clientId }
-            })
-          });
-          if (!res.ok) throw new Error(String(res.status));
-          syncStatus.textContent = '雲端已同步';
-          syncStatus.classList.add('sync-on');
-        } catch {
-          syncStatus.textContent = '雲端連線失敗（已存本機）';
-          syncStatus.classList.remove('sync-on');
-        }
-      } else {
-        syncStatus.textContent = '本機＋同裝置同步';
-        syncStatus.classList.remove('sync-on');
-      }
+      setSync('本機＋同裝置同步', false);
       renderPresence(activityMsg);
     }
 
@@ -1174,10 +1212,7 @@
       if (!n) return;
       const next = Math.max(0, Math.min(n.maxSegs, n.segs + delta));
       if (next === n.segs) return;
-      pushHistory();
-      n.segs = next;
-      const msg = activityLabel || `你將「${n.name}」調為 ${n.segs}/${n.maxSegs} 格`;
-      render(true, msg);
+      commit([{ id: n.id, d: delta }], activityLabel || `你將「${n.name}」調為 ${next}/${n.maxSegs} 格`);
     }
 
     function setSegs(nodeId, val, activityLabel) {
@@ -1185,10 +1220,7 @@
       const n = nodes.find(x => x.id === nodeId);
       if (!n) return;
       const next = Math.max(0, Math.min(n.maxSegs, val));
-      if (next === n.segs) return;
-      pushHistory();
-      n.segs = next;
-      render(true, activityLabel || `你將「${n.name}」調為 ${n.segs}/${n.maxSegs} 格`);
+      commit([{ id: n.id, set: next }], activityLabel || `你將「${n.name}」調為 ${next}/${n.maxSegs} 格`);
     }
 
     function buildReadOnlyItem(n, isDead) {
@@ -1322,29 +1354,19 @@
 
     btnUndo.addEventListener('click', () => {
       if (!requireEditor('上一步') || !undoStack.length) return;
-      redoStack.push(cloneState());
-      const prev = undoStack.pop();
-      applyStateSnapshot(prev);
-      updateHistoryButtons();
-      render(true, '你執行了「上一步」');
+      commit(undoStack.pop(), '你執行了「上一步」', 'undo');
       showToast('已還原上一步');
     });
 
     btnRedo.addEventListener('click', () => {
       if (!requireEditor('下一步') || !redoStack.length) return;
-      undoStack.push(cloneState());
-      const next = redoStack.pop();
-      applyStateSnapshot(next);
-      updateHistoryButtons();
-      render(true, '你執行了「下一步」');
+      commit(redoStack.pop(), '你執行了「下一步」', 'redo');
       showToast('已重做下一步');
     });
 
     function refillWhere(pred, label) {
       if (!requireEditor(label)) return;
-      pushHistory();
-      nodes.filter(pred).forEach(n => { n.segs = n.maxSegs; });
-      render(true, `你${label}`);
+      commit(nodes.filter(pred).map(n => ({ id: n.id, set: n.maxSegs })), `你${label}`);
       showToast(label);
     }
 
@@ -1362,7 +1384,11 @@
     );
 
     document.getElementById('btnSyncNow').addEventListener('click', async () => {
-      await pullSupabaseState();
+      if (cloudCfg()) {
+        await flushQueue();
+        showToast(await pullCloud() ? '已同步最新狀態' : '連不上雲端，會自動重試');
+        return;
+      }
       if (canEdit) {
         await broadcastState('手動同步血量', true);
       } else {
@@ -1422,8 +1448,9 @@
       });
     });
 
-    document.getElementById('btnSaveSync').addEventListener('click', () => {
-      resolveRolePermission();
+    document.getElementById('btnSaveSync').addEventListener('click', async () => {
+      if (cloudCfg()) await checkCloudCode();
+      else resolveRolePermission();
       undoStack = [];
       redoStack = [];
       updateHistoryButtons();
@@ -1435,8 +1462,9 @@
 
     document.addEventListener('visibilitychange', () => {
       if (document.visibilityState === 'visible') {
-        pullSupabaseState();
-        postPresence('回到畫面，已同步');
+        flushQueue();
+        pullCloud();
+        postPresence('回到畫面');
       }
     });
 
@@ -1456,6 +1484,8 @@
       positionPopover();
     });
 
+    if (SUPABASE_URL) sbUrlInput.value = SUPABASE_URL;
+    if (SUPABASE_KEY) sbKeyInput.value = SUPABASE_KEY;
     resolveRolePermission();
     loadLocal();
     setupChannel();
