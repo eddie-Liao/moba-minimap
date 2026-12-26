@@ -681,8 +681,8 @@
 
     /**
      * 鎖定的 26 個單位與分段血量規則：
-     * - 第一道防線（外塔）：9 格
-     * - 第二、三道防線（二塔、高地）：12 格
+     * - 第一道防線（外塔）：6 格
+     * - 第二道防線（二塔）：9 格；第三道防線（高地）：12 格
      * - 主堡：15 格
      * - 魔龍、凱薩：12 格；藍/紅 Buff：5 格
      */
@@ -690,25 +690,25 @@
       // 藍方主堡與 9 座防禦塔
       { id: 'b_core', name: '藍方主堡', group: 'blue', kind: 'core', line: 0, maxSegs: 15, segs: 15, x: 14.5, y: 87.5 },
       { id: 'b_t1', name: '藍上高地', group: 'blue', kind: 'tower', line: 3, maxSegs: 12, segs: 12, x: 14.5, y: 62.5 },
-      { id: 'b_t2', name: '藍上二塔', group: 'blue', kind: 'tower', line: 2, maxSegs: 12, segs: 12, x: 14.5, y: 42.5 },
-      { id: 'b_t3', name: '藍上外塔', group: 'blue', kind: 'tower', line: 1, maxSegs: 9, segs: 9, x: 14.5, y: 22.5 },
+      { id: 'b_t2', name: '藍上二塔', group: 'blue', kind: 'tower', line: 2, maxSegs: 9, segs: 9, x: 14.5, y: 42.5 },
+      { id: 'b_t3', name: '藍上外塔', group: 'blue', kind: 'tower', line: 1, maxSegs: 6, segs: 6, x: 14.5, y: 22.5 },
       { id: 'b_m1', name: '藍中高地', group: 'blue', kind: 'tower', line: 3, maxSegs: 12, segs: 12, x: 28.5, y: 73.0 },
-      { id: 'b_m2', name: '藍中二塔', group: 'blue', kind: 'tower', line: 2, maxSegs: 12, segs: 12, x: 36.5, y: 64.5 },
-      { id: 'b_m3', name: '藍中一塔', group: 'blue', kind: 'tower', line: 1, maxSegs: 9, segs: 9, x: 46.5, y: 54.0 },
+      { id: 'b_m2', name: '藍中二塔', group: 'blue', kind: 'tower', line: 2, maxSegs: 9, segs: 9, x: 36.5, y: 64.5 },
+      { id: 'b_m3', name: '藍中一塔', group: 'blue', kind: 'tower', line: 1, maxSegs: 6, segs: 6, x: 46.5, y: 54.0 },
       { id: 'b_b1', name: '藍下高地', group: 'blue', kind: 'tower', line: 3, maxSegs: 12, segs: 12, x: 38.0, y: 87.5 },
-      { id: 'b_b2', name: '藍下二塔', group: 'blue', kind: 'tower', line: 2, maxSegs: 12, segs: 12, x: 57.5, y: 87.5 },
-      { id: 'b_b3', name: '藍下外塔', group: 'blue', kind: 'tower', line: 1, maxSegs: 9, segs: 9, x: 76.5, y: 87.5 },
+      { id: 'b_b2', name: '藍下二塔', group: 'blue', kind: 'tower', line: 2, maxSegs: 9, segs: 9, x: 57.5, y: 87.5 },
+      { id: 'b_b3', name: '藍下外塔', group: 'blue', kind: 'tower', line: 1, maxSegs: 6, segs: 6, x: 76.5, y: 87.5 },
 
       // 紅方主堡與 9 座防禦塔
       { id: 'r_core', name: '紅方主堡', group: 'red', kind: 'core', line: 0, maxSegs: 15, segs: 15, x: 86.5, y: 9.0 },
-      { id: 'r_t1', name: '紅上外塔', group: 'red', kind: 'tower', line: 1, maxSegs: 9, segs: 9, x: 38.5, y: 9.0 },
-      { id: 'r_t2', name: '紅上二塔', group: 'red', kind: 'tower', line: 2, maxSegs: 12, segs: 12, x: 57.5, y: 9.0 },
+      { id: 'r_t1', name: '紅上外塔', group: 'red', kind: 'tower', line: 1, maxSegs: 6, segs: 6, x: 38.5, y: 9.0 },
+      { id: 'r_t2', name: '紅上二塔', group: 'red', kind: 'tower', line: 2, maxSegs: 9, segs: 9, x: 57.5, y: 9.0 },
       { id: 'r_t3', name: '紅上高地', group: 'red', kind: 'tower', line: 3, maxSegs: 12, segs: 12, x: 75.5, y: 9.0 },
-      { id: 'r_m1', name: '紅中一塔', group: 'red', kind: 'tower', line: 1, maxSegs: 9, segs: 9, x: 57.5, y: 41.0 },
-      { id: 'r_m2', name: '紅中二塔', group: 'red', kind: 'tower', line: 2, maxSegs: 12, segs: 12, x: 67.5, y: 30.5 },
+      { id: 'r_m1', name: '紅中一塔', group: 'red', kind: 'tower', line: 1, maxSegs: 6, segs: 6, x: 57.5, y: 41.0 },
+      { id: 'r_m2', name: '紅中二塔', group: 'red', kind: 'tower', line: 2, maxSegs: 9, segs: 9, x: 67.5, y: 30.5 },
       { id: 'r_m3', name: '紅中高地', group: 'red', kind: 'tower', line: 3, maxSegs: 12, segs: 12, x: 75.5, y: 21.5 },
-      { id: 'r_b1', name: '紅下外塔', group: 'red', kind: 'tower', line: 1, maxSegs: 9, segs: 9, x: 86.5, y: 75.5 },
-      { id: 'r_b2', name: '紅下二塔', group: 'red', kind: 'tower', line: 2, maxSegs: 12, segs: 12, x: 86.5, y: 56.5 },
+      { id: 'r_b1', name: '紅下外塔', group: 'red', kind: 'tower', line: 1, maxSegs: 6, segs: 6, x: 86.5, y: 75.5 },
+      { id: 'r_b2', name: '紅下二塔', group: 'red', kind: 'tower', line: 2, maxSegs: 9, segs: 9, x: 86.5, y: 56.5 },
       { id: 'r_b3', name: '紅下高地', group: 'red', kind: 'tower', line: 3, maxSegs: 12, segs: 12, x: 86.5, y: 36.5 },
 
       // 怪物與 Buff 標誌（魔龍/凱薩 12 格、紅Buff 紅色樣式）
@@ -1036,7 +1036,7 @@
     // 以雲端血量為底，再疊上自己還沒送達的變更
     function rebuildFromCloud(msg) {
       const before = JSON.stringify(cloneState());
-      nodes.forEach(n => { n.segs = Number(cloudSegs?.[n.id] ?? n.maxSegs); });
+      nodes.forEach(n => { n.segs = Math.max(0, Math.min(n.maxSegs, Number(cloudSegs?.[n.id] ?? n.maxSegs))); });
       queue.forEach(q => q.changes.forEach(c => {
         const n = nodes.find(x => x.id === c.id);
         if (n) n.segs = Math.max(0, Math.min(n.maxSegs, c.set ?? n.segs + c.d));
